@@ -1051,3 +1051,10 @@ SKILL.md 769 → 778행, md5 `d5854dd062b8b10c74735945e94d7882`, 본문(`tail -n
 
 - 2026-09-09 · 카카오톡 전송(Step 6) 미복원 결정. 신규 저점수 리뷰 알림은 채팅창 보고표로 갈음한다. 6/19 세대 SKILL.md는 archive/SKILL_20260619.md 에 보존.
 
+
+## ⑥ 병합 (2026-12-11 · 리뷰 수집 개선 회차 · 부모 세션)
+
+- ④ 검증 막음 1(본문 갱신 자리표시) → ⑤ 수정 1 → 재검증 막음 0. impl-reviewupg-20261211 을 main 으로 ff(6ddcb45), origin push.
+- 설치본(플러그인 경로) = `git show main:SKILL.md` md5 7174b969… (옛 ebbe098b… 사본 D:\review\backup\install-20261211\). claude.ai 재업로드용 .skill 은 D:\review-verify 에 — 올리기는 사용자.
+- 설치 경로 `/q-review-all 리허설` 1회(12/11 15:23~15:29): Unknown skill 0 · 엑셀 · backup 쓰기 0 · 관찰 rehearsal 2줄 · 3매장 ok. 콜드 동시 4 첫 실측은 다음 평소 실행(되돌릴 문턱 50001 ok:false 또는 403 한 번 → CONC 2).
+- 회차 전체 기록: D:\review\리뷰수집_개선기록.md 2026-12-11 절.
