@@ -14,6 +14,7 @@
 | `SKILL.md` | 설치본 사본이자 정본. 수정은 여기서 하고 `.skill` 로 패키징한다 |
 | `audit/checklist.md` | 정기 점검 절차 |
 | `audit/last-audit.md` | 회차별 점검 기록 |
+| `tests/` | 2026-12-11 시험 — B1 저장(`python -X utf8 -m unittest tests.test_save_b1`) · `fixtures/`(main 0418f7a 옛 저장 스크립트) |
 
 ## 수정 흐름
 

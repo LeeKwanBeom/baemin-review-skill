@@ -53,9 +53,11 @@ URL: `https://self.baemin.com/shops/<shopId>/reviews`
 [ -d "$HOME/mnt/review" ] && echo FOLDER_OK || echo NO_FOLDER
 python3 -c "import openpyxl" 2>/dev/null && echo OPENPYXL_OK || echo NO_OPENPYXL
 [ -e "$HOME/mnt/review/~\$배민_저점수리뷰.xlsx" ] && echo LOCKED || echo UNLOCKED
+mkdir -p "$HOME/skillwork" && date +%s > "$HOME/skillwork/baemin.t0"
 ```
 
 - 세 줄이 `FOLDER_OK` · `OPENPYXL_OK` · `UNLOCKED` 이어야 정상이다. 하나라도 빠지면 아래를 따른다.
+- 넷째 줄은 아무것도 찍지 않는다 — 시작 시각을 남겨 저장 스크립트가 관찰 줄의 `sec_total`(Step 0 → 저장 끝 초 · 계정B 전환 기다림을 품는다)을 채운다(2026-12-11 · Step 5-2 "관찰 한 줄"). 실패해도 수집·저장과 무관하다(`sec_total: null`).
 - `NO_FOLDER` → 폴더가 연결되지 않은 것. 사용자에게 `review` 폴더 연결을 요청한다. 수집은 진행하되 Step 5는 실행하지 않는다.
 - `NO_OPENPYXL` → 사용자 PC에 openpyxl이 없다. `pip install openpyxl`을 시도하고 실패하면 Step 5를 건너뛴다.
 - `LOCKED` → 사용자에게 엑셀을 닫아달라고 요청하고 재확인한다.
@@ -573,16 +575,27 @@ python3 -c "import json; d=json.load(open('$HOME/skillwork/baemin.json', encodin
 
 조회 기간 밖 과거 리뷰가 삭제되는 것은 의도된 동작이며, 이 엑셀은 "최근 3개월 현황"이다(2026-09-23 변경 — 그전엔 30일). 30일→3개월로 넓힌 뒤 **첫 실행**에서는 31~92일 전 저점수가 한꺼번에 "신규"로 들어온다 — 예상된 1회성 동작이다. 되돌리기는 Step 0이 남긴 `backup/` 사본으로 한다.
 
-저장 뒤 스크립트가 **파일을 다시 열어** 행수와 (매장명, 리뷰번호) 집합이 `kept + new`와 같은지 확인한다(`verified`). 점검·검증 회차에서는 두 번째 인자를 **엑셀 사본 경로**로 바꿔 돌리면(dry-run) 실제 파일을 건드리지 않고 같은 검증을 할 수 있다.
+저장 뒤 스크립트가 **파일을 다시 열어** 행수와 (매장명, 리뷰번호) 집합이 `kept + new`와 같은지 확인한다(`verified`). 점검·검증 회차에서는 두 번째 인자를 **엑셀 사본 경로**로 바꿔 돌리면(dry-run) 실제 파일을 건드리지 않고 같은 검증을 할 수 있다(관찰 줄은 그 사본 폴더에 쌓인다. 단 첫 인자 JSON 폴더의 `baemin.t0` 는 읽고 지운다 — 실제 수집이 같은 때 돌고 있으면 그 회차 `sec_total` 이 `null` 이 될 뿐이다).
+
+**이번 수집에 있는 기존 행의 `별점` · `리뷰내용`도 이번 값으로 바꾼다(2026-12-11 — 그전엔 그대로 둠).** 저점수 안에서 별점이 바뀌거나(3→1) 손님이 글을 고치면 엑셀이 옛 값으로 남아, 배민 게시중단 후보 표·승인 카드에 옛 ★·옛 글이 조용히 나왔다. 규칙:
+1. `ok === true` 매장의, 이번 수집에 리뷰번호가 있는 행만 바꾼다. `ok !== true` 매장의 행과 JSON에 없는 매장 이름의 행은 한 칸도 안 바꾼다. 신규·삭제 판정(리뷰번호 대조)은 그대로다.
+2. 이번 별점을 못 읽었으면(`stars`가 1~5 밖 — 본문 앞에 `[별점확인필요] `가 붙어 온다) 그 행은 별점·본문 **둘 다 그대로** 둔다. 옛 칸이 `?점`이고 이번에 읽혔으면 둘 다 바꾼다.
+3. 본문은 양쪽을 정규화(`None` → 빈 글 · `\r\n`/`\r` → `\n` · 32,767자 자르기)한 뒤 다를 때만 바꾸고, 정규화한 이번 본문을 쓴다. 이번 본문이 비었으면 그대로 둔다(openpyxl 왕복에서 `''` → `None`, `\r\n` → `\n`이 되어 정규화 없이 비교하면 매회 헛 갱신).
+4. 바꾼 별점은 `star()`가 만든 `★…☆` 5글자 꼴이다(배민 게시중단 `candidates.py`가 읽는 꼴). 날짜·닉네임·주문메뉴 칸은 지금처럼 그대로 둔다.
+5. 바꾼 행은 저장 결과 `updated_rows`(매장 · 리뷰번호 · `[옛 별점, 새 별점]` · `[옛 본문 전문, 새 본문]`)에 남고 최종 보고에 한 줄씩 나열한다 — 조용히 바뀌지 않고, 보고만으로 되돌릴 수 있게. 저장 뒤 검증(`verified`)은 바꾼 칸도 다시 읽어 본다.
+
+**관찰 한 줄(2026-12-11)**: 저장 스크립트가 돌 때마다(정상 매장 0이라 저장하지 않을 때도) 엑셀과 같은 폴더의 `리뷰수집_관찰.jsonl`(운영 `D:\review\리뷰수집_관찰.jsonl`)에 한 줄(JSON)을 덧붙인다 — 매장별 판정·건수(전체 · 수집 · 게시중단 · 저점수) · 저장 결과(신규·삭제·별점 갱신·본문 갱신·행 수·검증) · `sec_total`(Step 0 → 저장 끝 초, 계정B 기다림을 품는다 · Step 0 넷째 줄이 남긴 시각이 없거나 3시간 넘게 낡았으면 `null`) · `extra`. 결과 출력 **뒤에** 쓰고, 실패하면 stderr에 `[WARN] 관찰 기록 실패` 한 줄만 남긴다 — 저장 결과·종료 코드는 그대로다. `extra`는 스크립트가 모르는 것만 모델이 셋째 인자(짧은 JSON 한 줄, 작은따옴표로 감쌈 — 값 안에 작은따옴표를 넣지 않는다)로 넘긴다: `{"window":<크롬 창 꺼내기 요청 수>,"bgslow":<bgSlow:true 반환 수>,"switch":<계정B 전환 요청 수>,"login":<로그인 요청 수>,"recall":<스킬·저장을 다시 부른 수>}`. 아래 블록의 셋째 인자는 **꼴 예시다 — 그대로 넘기지 말고 이번 회차 값으로 바꾼다**(예시를 그대로 옮기면 `switch: 1` 등이 조용히 틀린다). 빠지거나 깨져도 줄은 쌓인다(`extra: null`). 리허설은 이 절을 돌지 않는다 — 리허설 관찰 줄은 `/q-review-all`의 신규 대조 블록이 쓴다.
 
 ```bash
-python3 - "$HOME/skillwork/baemin.json" "$HOME/mnt/review/배민_저점수리뷰.xlsx" << 'ENDPY'
-import json, sys, re, os
+python3 - "$HOME/skillwork/baemin.json" "$HOME/mnt/review/배민_저점수리뷰.xlsx" '{"window":0,"bgslow":0,"switch":1,"login":0,"recall":0}' << 'ENDPY'
+import json, sys, re, os, time
+from datetime import datetime
 import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.styles.numbers import FORMAT_TEXT
 
 DATA, XLSX = sys.argv[1], sys.argv[2]
+EXTRA = sys.argv[3] if len(sys.argv) > 3 else None   # 관찰 줄 extra(모델이 넘기는 짧은 JSON) — 없거나 깨지면 null
 HEADER = ['매장명','날짜','별점','리뷰번호','닉네임','주문메뉴','리뷰내용']
 WIDTHS = [24,14,10,20,16,36,60]
 
@@ -590,6 +603,34 @@ def star(n):
     try: n = int(n)
     except: return '?점'
     return '★'*n + '☆'*(5-n) if 1 <= n <= 5 else '?점'
+
+def norm_text(v):
+    # 본문 비교·쓰기용 정규화(2026-12-11) — openpyxl 왕복에서 '' → None, \r\n → \n 이 된다
+    return str(v or '').replace('\r\n', '\n').replace('\r', '\n')[:32767]
+
+def observe(stores, save):
+    """관찰 한 줄(2026-12-11) — 결과 출력 뒤에 부른다. 실패해도 저장 결과·종료 코드는 그대로, stdout 에는 아무것도 안 찍는다."""
+    try:
+        sec = None
+        t0p = os.path.join(os.path.dirname(os.path.abspath(DATA)), 'baemin.t0')   # Step 0 넷째 줄이 남긴 시작 시각
+        try:
+            with open(t0p, encoding='utf-8') as f: el = int(time.time()) - int(f.read().strip())
+            if 0 <= el <= 3 * 3600: sec = el
+        except Exception: pass
+        try: os.remove(t0p)
+        except Exception: pass
+        try: extra = json.loads(EXTRA) if EXTRA else None
+        except Exception: extra = None
+        line = {'v': 1, 'ts': datetime.now().astimezone().isoformat(timespec='seconds'), 'platform': 'baemin', 'rehearsal': False,
+                'stores': [{'name': s.get('storeName'), 'ok': s.get('ok') is True, 'reason': s.get('reason', ''),
+                            'total': s.get('expectedTotal'), 'collected': s.get('collected'), 'blocked': s.get('blocked'),
+                            'low': len(s.get('reviews') or []), 'warn': s.get('warn', '')} for s in stores],
+                'save': save, 'sec_total': sec, 'extra': extra}
+        with open(os.path.join(os.path.dirname(os.path.abspath(XLSX)), '리뷰수집_관찰.jsonl'), 'a', encoding='utf-8') as f:
+            f.write(json.dumps(line, ensure_ascii=False, default=str) + '\n')
+    except Exception as e:
+        try: print(f'[WARN] 관찰 기록 실패 ({type(e).__name__}: {e})', file=sys.stderr)
+        except Exception: pass
 
 def norm_date(d):
     """YYYY-MM-DD로 정규화. 예전 형식 'YYYY년 M월 D일'도 받아 자동 마이그레이션한다."""
@@ -615,6 +656,7 @@ skip_names = {s['storeName'] for s in skipped}
 if not ok_stores:
     print(json.dumps({'saved': False, 'reason': '정상 수집된 매장이 없어 저장하지 않음',
                       'skipped': [[s['storeName'], s.get('reason','')] for s in skipped]}, ensure_ascii=False))
+    observe(stores, {'saved': False})   # 저장하지 않은 회차도 관찰 줄은 남긴다(출력 뒤)
     sys.exit(0)
 
 try:
@@ -634,15 +676,32 @@ for r in rows:
     r[1] = norm_date(r[1])
 
 collected = {s['storeName']: {str(x['reviewNo']) for x in s.get('reviews', [])} for s in ok_stores}
+# 이번 값을 찾는 사전(2026-12-11 · 별점·본문 갱신용) — 키 대조(신규·삭제 판정)는 위 set 그대로 쓴다
+cur = {s['storeName']: {str(x['reviewNo']): x for x in s.get('reviews', [])} for s in ok_stores}
 
 kept, deleted, untouched = [], 0, 0
+star_updated, text_updated, updated_rows, deleted_rows = 0, 0, [], []
 for r in rows:
     name, no = str(r[0] or '').strip(), str(r[3] or '').strip()
     if name in skip_names:    # 확인 필요 매장 — 손대지 않는다
         kept.append(r); untouched += 1; continue
     if name in collected and no not in collected[name]:
         deleted += 1          # 이번 수집 범위에서 사라진 행
+        deleted_rows.append([name, no, r[1], r[2]])
     else:
+        if name in cur and no in cur[name]:
+            # 이번 수집에 있는 행 — 별점·본문을 이번 값으로(2026-12-11). 이번 별점을 못 읽었으면(?점) 둘 다 그대로.
+            x = cur[name][no]
+            ns = star(x.get('stars'))
+            if ns != '?점':
+                old_star, old_text, nt = r[2], r[6], norm_text(x.get('reviewText'))
+                s_chg = str(r[2] or '').strip() != ns
+                t_chg = nt != '' and nt != norm_text(r[6])   # 이번 본문이 비었으면 그대로
+                if s_chg: r[2] = ns; star_updated += 1
+                if t_chg: r[6] = nt; text_updated += 1
+                if s_chg or t_chg:
+                    updated_rows.append({'store': name, 'key': no, 'star': [old_star, ns] if s_chg else None,
+                                         'text': [old_text, nt] if t_chg else None})
         kept.append(r)        # 수집하지 않은 매장의 행은 그대로 보존
 
 existing = {(str(r[0]).strip(), str(r[3]).strip()) for r in kept}
@@ -692,18 +751,28 @@ except Exception as e:
     print(f'[WARN] 원본 저장 실패 ({e}) → {saved}', file=sys.stderr)
 
 # 저장 검증: 파일을 다시 열어 행수와 (매장명, 리뷰번호) 집합이 kept + new 와 같은지 확인한다.
-expect_keys = {(str(r[0]).strip(), str(r[3]).strip()) for r in data}
+# 2026-12-11: 별점·본문을 바꾼 행은 그 두 칸도 다시 읽어 본다.
+key = lambda r: (str(r[0]).strip(), str(r[3]).strip())
+expect_keys = {key(r) for r in data}
+upd_keys = {(u['store'], u['key']) for u in updated_rows}
 wb2 = openpyxl.load_workbook(saved); ws2 = wb2['전체']
 rows2 = [r for r in ws2.iter_rows(min_row=2, values_only=True) if any(v not in (None,'') for v in r)]
-got_keys = {(str(r[0]).strip(), str(r[3]).strip()) for r in rows2}
-verified = (len(rows2) == len(data)) and (got_keys == expect_keys)
+got_keys = {key(r) for r in rows2}
+want_cells = {key(r): (r[2], norm_text(r[6])) for r in data if key(r) in upd_keys}
+got_cells = {key(r): (r[2], norm_text(r[6])) for r in rows2 if key(r) in upd_keys}
+cell_diff = sum(1 for k in want_cells if got_cells.get(k) != want_cells[k])
+verified = (len(rows2) == len(data)) and (got_keys == expect_keys) and cell_diff == 0
 if not verified:
-    print(f'[WARN] 저장 검증 실패 — 파일 {len(rows2)}행 vs 기대 {len(data)}행, 키 차이 {len(got_keys ^ expect_keys)}', file=sys.stderr)
+    print(f'[WARN] 저장 검증 실패 — 파일 {len(rows2)}행 vs 기대 {len(data)}행, 키 차이 {len(got_keys ^ expect_keys)}, 갱신 칸 다름 {cell_diff}', file=sys.stderr)
 
 print(json.dumps({'saved': True, 'verified': verified, 'new': len(new), 'deleted': deleted, 'rows': len(data), 'file_rows': len(rows2),
+                  'star_updated': star_updated, 'text_updated': text_updated,
                   'untouched_rows': untouched, 'synced': [s['storeName'] for s in ok_stores],
                   'skipped': [[s['storeName'], s.get('reason','')] for s in skipped],
-                  'saved_to': saved, 'new_rows': new}, ensure_ascii=False))
+                  'saved_to': saved, 'new_rows': new, 'updated_rows': updated_rows, 'deleted_rows': deleted_rows},
+                 ensure_ascii=False, default=str))
+observe(stores, {'saved': True, 'new': len(new), 'deleted': deleted, 'star_updated': star_updated,
+                 'text_updated': text_updated, 'rows': len(data), 'verified': verified})
 ENDPY
 ```
 
@@ -711,6 +780,9 @@ ENDPY
 - 저장 성공 → `[OK] 엑셀 저장 (신규 N건, 삭제 N건, 총 N행, 검증 통과)`. `skipped`가 비어 있지 않으면 **반드시 함께 보고한다.**
 - `verified: false` → 파일에 기록된 행이 기대와 다르다. 저장은 됐지만 **최종 보고에 `⚠️ 저장 검증 실패`를 올리고** 사용자가 파일을 열어 확인하도록 안내한다(`backup/`의 실행 전 사본과 비교).
 - `saved_to`가 backup 경로면 → 사용자에게 엑셀을 닫고 다시 실행해달라고 알린다.
+- `star_updated` · `text_updated > 0` → 기존 행의 별점·본문을 이번 수집 값으로 바꾼 것(2026-12-11 — 손님이 별점·글을 고친 리뷰). `updated_rows`를 최종 보고에 한 줄씩 그대로 옮긴다(옛 본문 전문 포함 — 줄이지 않는다).
+- `deleted_rows` → 지운 행(매장 · 리뷰번호 · 날짜 · 별점). 최종 보고의 "삭제 N건" 뒤에 그대로 적는다 — 저장 스크립트에 삭제 행 출력을 따로 끼워 넣지 않는다.
+- stderr의 `[WARN] 관찰 기록 실패` → 저장과 무관하다. 저장 결과대로 보고하고 그 줄을 최종 보고 끝에 한 줄 덧붙인다.
 
 ---
 
@@ -735,8 +807,10 @@ tabs_close_mcp(tabId=<탭ID>)
 | 퍽퍽살이 싫어 내가 만든 곱도리 | ... | | | | | | ⚠️ 확인필요: <reason> |
 | 참 제육 | ... | | | | | | 정상 — 수집 91 + 게시중단 0 > 전체 90 (수집 중 신규 등록 추정) |
 
-엑셀: 신규 N건 추가, N건 삭제, 총 N행, 검증 통과
+엑셀: 신규 N건 추가, N건 삭제, 총 N행, 검증 통과, 별점 갱신 N건 · 본문 갱신 N건
 ```
+
+- 별점·본문 갱신이 있으면 엑셀 줄 아래에 한 줄씩: `갱신 — <매장> <리뷰번호>: 별점 <옛> → <새> · 본문 "<옛 본문 전문>" → "<새 본문>"`(바뀐 칸만). 삭제가 있으면 `삭제 — <매장> <리뷰번호> <날짜> <별점>`을 한 줄씩.
 
 - `전체(N)` 열은 `expectedTotal`을, `수집` 열은 `collected`를, `게시중단` 열은 `blocked`를 그대로 쓴다. **셋을 합쳐 쓰지 않는다** — 값이 벌어지는 것 자체가 신호다. `countMatch === true`면 상태 열에 `(수집+게시중단=전체)`처럼 합이 맞음을 적고, `warn`이 있으면 그 문구를 그대로 적는다. `expectedTotal`이 `null`이면 `확인필요`라고 적는다.
 - `ok === false`인 매장은 상태 열에 `⚠️ 확인필요: <reason>`을 쓰고, **그 매장은 엑셀에 반영되지 않았음을 한 줄로 덧붙인다**("기존 행은 그대로 두었습니다"). `누락 의심`도 여기 올라온다 — 로그에만 남기지 않는다.
@@ -777,7 +851,10 @@ tabs_close_mcp(tabId=<탭ID>)
 | `bottom: true`인데 `collected + blocked < expectedTotal` (`hidden: false`) | 로더 지연 중 바닥으로 판정했거나 진짜 누락 | 같은 `_scroll`을 한 번 더 호출(연속 2회 규칙). 두 번째도 `bottom`이면 Step 4가 `누락 의심`으로 `ok: false` |
 | `waitCapHits`가 라운드 수에 가까움 | 먼저 창이 앞에 없는 것(`bgSlow`, 위 행)을 의심한다. 창을 꺼낸 뒤에도 그러면 지문이 안 바뀜 — 사이트가 스크롤에 반응하지 않거나 지문 대상(리뷰번호 span)이 바뀜 | `_fp`의 리뷰번호 정규식과 DOM을 확인. 이 경우 라운드는 예전 고정 250ms와 같아져 느려질 뿐 결과는 같다 |
 | 저장은 됐는데 파일이 계속 커짐 | 빈 행 누적 | `delete_rows`를 쓰는지 확인 (셀 None 비우기 금지) |
-| `verified: false` | 저장 후 재열기 결과가 기대 행·키와 다름 | 파일을 열어 확인. `backup/`의 실행 전 사본과 비교 |
+| `verified: false` | 저장 후 재열기 결과가 기대 행·키와 다름(2026-12-11부터 별점·본문을 바꾼 칸도 본다) | 파일을 열어 확인. `backup/`의 실행 전 사본과 비교 |
+| 관찰 줄의 `sec_total: null` | Step 0 넷째 줄(`baemin.t0`)이 없거나 3시간 넘게 낡음 — Step 0 을 건너뛴 회차·이어서 재수집한 회차(리허설 줄은 저장 스크립트가 아니라 `/q-review-all` 신규 대조 블록이 쓴다) | 정상. 저장과 무관하다 |
+| stderr `[WARN] 관찰 기록 실패` | `리뷰수집_관찰.jsonl` 을 못 엶(잠김·권한·경로) | 저장 결과는 그대로다. 보고 끝에 한 줄 덧붙인다 |
+| 저장 결과 `text_updated` 가 매 회차 같은 행에서 나옴 | 본문 정규화가 빠졌거나(헛 갱신) 사이트가 매번 다른 본문을 줌(칩만 있는 리뷰의 칩 순서 등) | `norm_text` 가 비교·쓰기 둘 다에 쓰이는지 확인. `updated_rows` 의 옛·새 본문을 나란히 본다 |
 | "등록된 가게가 없어요" | 계정 불일치 | 해당 매장 계정으로 로그인 후 재시도 |
 | 한 매장의 저점수가 통째로 사라짐 | 실패를 모르고 빈 `reviews`로 동기화함 | `ok` 플래그가 살아 있는지 확인. 저장 스크립트의 `ok_stores` 필터를 제거하지 말 것 |
 | `총건수 확인 필요` (ok:false) | "전체(N)" 표기 형식 변경 | Step 2의 정규식 `전체\s*\(([\d,]+)\)` 확인. **`null`을 `0`으로 되돌리지 말 것** — 기존 엑셀 행이 지워진다 |
