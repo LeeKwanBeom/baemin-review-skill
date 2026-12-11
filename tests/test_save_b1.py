@@ -278,5 +278,55 @@ class B1Verify(unittest.TestCase):
         self.assertEqual(md.count("<< 'ENDPY'"), 1)
 
 
+PH = '(텍스트 없음)'
+
+
+class B1Placeholder(unittest.TestCase):
+    """④ 검증 막음 1(2026-12-11 · 수정 1) — 수집 JS 가 본문 없을 때 넣는 '(텍스트 없음)' · '[배달리뷰] <칩>' 은
+    기존 본문을 덮지 않는다(완료 기준 2 '빈 본문이면 그대로'). 별점 갱신은 그대로 한다."""
+    ROWS = [
+        [A, '2026-12-01', star(2), '201', '닉', '메뉴', '밥이 덜 익었어요'],     # (텍스트 없음) · 별점 같음 → 그대로
+        [A, '2026-12-01', star(2), '202', '닉', '메뉴', '배달이 늦었어요'],      # 칩 · 별점 같음 → 그대로
+        [A, '2026-12-01', star(2), '203', '닉', '메뉴', '고기가 질겨요'],        # 칩 · 별점 2 → 1 → 별점만
+        [A, '2026-12-01', star(3), '204', '닉', '메뉴', '[배달리뷰] 아쉬워요'],  # 옛 칸 칩 · 이번 다른 칩 → 그대로
+        [A, '2026-12-01', star(3), '205', '닉', '메뉴', PH],                    # 옛 칸 자리표시 · 이번 글 생김 → 본문 갱신
+    ]
+    DATA = [store(A, True, [rv('201', 2, PH), rv('202', 2, '[배달리뷰] 아쉬워요'),
+                            rv('203', 1, '[배달리뷰] 아쉬워요, 배달이 늦어요'), rv('204', 3, '[배달리뷰] 좋아요'),
+                            rv('205', 3, '새로 쓴 글')])]
+
+    def test_20_collector_emits_these_placeholders(self):
+        md = (ROOT / 'SKILL.md').read_text(encoding='utf-8')
+        self.assertIn("let review = '(텍스트 없음)';", md)          # Step 3 수집 JS 의 기본값
+        self.assertIn("review = `[배달리뷰] ${chip}`;", md)          # 본문 없는 카드의 칩 — 시험 입력과 같은 꼴
+
+    def test_21_placeholder_keeps_old_text(self):
+        r = Run(self, NEW, self.ROWS, self.DATA)
+        self.assertEqual(r.rc, 0, r.err)
+        rows = r.rows()
+        self.assertEqual(rows[(A, '201')][6], '밥이 덜 익었어요')
+        self.assertEqual(rows[(A, '202')][6], '배달이 늦었어요')
+        self.assertEqual(rows[(A, '203')][6], '고기가 질겨요')
+        self.assertEqual(rows[(A, '203')][2], star(1))
+        self.assertEqual(rows[(A, '204')][6], '[배달리뷰] 아쉬워요')
+        self.assertEqual(rows[(A, '205')][6], '새로 쓴 글')
+        self.assertEqual((r.res['star_updated'], r.res['text_updated']), (1, 1))   # 203 별점 · 205 본문
+        u = {x['key']: x for x in r.res['updated_rows']}
+        self.assertEqual(set(u), {'203', '205'})
+        self.assertIsNone(u['203']['text'])
+        self.assertEqual(u['205']['text'], [PH, '새로 쓴 글'])
+        self.assertTrue(r.res['verified'])
+
+    def test_22_placeholder_text_column_same_as_old(self):
+        rows, data = self.ROWS[:4], [store(A, True, self.DATA[0]['reviews'][:4])]
+        new, old = Run(self, NEW, rows, data), Run(self, OLD, rows, data)
+        self.assertEqual((new.rc, old.rc), (0, 0), new.err + old.err)
+        self.assertEqual(new.res['text_updated'], 0)
+        sn, so = sheet(new.xlsx), sheet(old.xlsx)
+        self.assertEqual([x[6] for x in sn], [x[6] for x in so])   # 본문 칸 = 옛 스크립트
+        diffs = {(i, j) for i, (a, b) in enumerate(zip(sn, so)) for j in range(7) if a[j] != b[j]}
+        self.assertEqual({(sn[i][3], j) for i, j in diffs}, {('203', 2)})   # 다른 칸은 203 별점 하나
+
+
 if __name__ == '__main__':
     unittest.main()

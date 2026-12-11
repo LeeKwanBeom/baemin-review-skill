@@ -696,7 +696,7 @@ for r in rows:
             if ns != '?점':
                 old_star, old_text, nt = r[2], r[6], norm_text(x.get('reviewText'))
                 s_chg = str(r[2] or '').strip() != ns
-                t_chg = nt != '' and nt != norm_text(r[6])   # 이번 본문이 비었으면 그대로
+                t_chg = nt.strip() not in ('', '(텍스트 없음)') and not nt.startswith('[배달리뷰]') and nt != norm_text(r[6])   # 이번 본문이 비었거나 자리표시('(텍스트 없음)' · '[배달리뷰] 칩' — 수집 JS 가 본문 없을 때 넣는 글)면 그대로
                 if s_chg: r[2] = ns; star_updated += 1
                 if t_chg: r[6] = nt; text_updated += 1
                 if s_chg or t_chg:
